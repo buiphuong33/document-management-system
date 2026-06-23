@@ -50,6 +50,19 @@ const Document = sequelize.define('Document', {
         type: DataTypes.BOOLEAN,
         defaultValue: false
     },
+
+    is_folder: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false
+    },
+    parent_id: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+        references: {
+            model: 'documents',
+            key: 'id'
+        }
+    },
     uploader_id: {
         type: DataTypes.INTEGER,
         allowNull: false,
@@ -85,4 +98,12 @@ const Document = sequelize.define('Document', {
     updatedAt: 'updated_at'
 });
 
+Document.hasMany(Document, {
+    foreignKey: 'parent_id',
+    as: 'children'
+});
+Document.belongsTo(Document, {
+    foreignKey: 'parent_id',
+    as: 'parent'
+});
 module.exports = Document;

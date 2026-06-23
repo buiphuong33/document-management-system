@@ -9,6 +9,16 @@ const ActivityLog = require('./ActivityLog');
 
 // Định nghĩa quan hệ giữa các model
 
+Document.hasMany(Document, {
+    foreignKey: 'parent_id',
+    as: 'subfolders', // ← ĐỔI TÊN ALIAS
+    onDelete: 'CASCADE'
+});
+Document.belongsTo(Document, {
+    foreignKey: 'parent_id',
+    as: 'parentFolder' // ← ĐỔI TÊN ALIAS
+});
+
 // Unit - User (One-to-Many)
 Unit.hasMany(User, {
     foreignKey: 'unit_id',

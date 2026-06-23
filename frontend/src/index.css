@@ -95,3 +95,69 @@
     background: #ede9fe;
     color: #5b21b6;
 }
+
+/* ====== ACTION BUTTONS - HOVER EFFECTS ====== */
+@layer components {
+    .action-btn {
+        @apply p-1.5 rounded transition-colors duration-200;
+    }
+
+    .action-btn-view {
+        @apply text-gray-400 hover: text-gray-700 hover:bg-gray-100;
+    }
+
+    .action-btn-star {
+        @apply text-gray-400 hover: text-yellow-500 hover:bg-yellow-50;
+    }
+
+    .action-btn-star.active {
+        @apply text-yellow-500;
+    }
+
+    .action-btn-trash {
+        @apply text-gray-400 hover: text-red-500 hover:bg-red-50;
+    }
+
+    .action-btn-more {
+        @apply text-gray-400 hover: text-gray-700 hover:bg-gray-100;
+    }
+
+    .action-group {
+        @apply opacity-0 transition-opacity duration-200;
+    }
+
+    .group:hover .action-group {
+        @apply opacity-100;
+    }
+}
+
+/* File Preview Modal */
+.file-preview-overlay {
+    animation: fadeIn 0.2s ease-out;
+}
+
+.file-preview-content {
+    animation: scaleIn 0.3s ease-out;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes scaleIn {
+    from {
+        opacity: 0;
+        transform: scale(0.95);
+    }
+
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}

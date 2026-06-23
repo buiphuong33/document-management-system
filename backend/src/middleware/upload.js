@@ -9,18 +9,36 @@ const fs = require('fs');
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
         const uploadPath = path.join(__dirname, '../../uploads/temp');
-        // Tạo thư mục nếu chưa tồn tại
+
         if (!fs.existsSync(uploadPath)) {
             fs.mkdirSync(uploadPath, {
                 recursive: true
             });
         }
+
         cb(null, uploadPath);
     },
+
     filename: (req, file, cb) => {
-        // Tạo tên file unique
+        console.log("================================");
+        console.log("Original:", file.originalname);
+
+        try {
+            console.log(
+                "Decoded:",
+                Buffer.from(file.originalname, "latin1").toString("utf8")
+            );
+        } catch (err) {
+            console.log("Decode error:", err.message);
+        }
+
+        console.log("================================");
+
         const ext = path.extname(file.originalname);
-        const filename = `${uuidv4()}${ext}`;
+        const nameWithoutExt = path.basename(file.originalname, ext);
+
+        const filename = `${uuidv4()}-${nameWithoutExt}${ext}`;
+
         cb(null, filename);
     }
 });

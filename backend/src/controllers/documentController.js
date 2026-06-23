@@ -11,6 +11,29 @@ const {
     Op
 } = require('sequelize');
 
+// ===== HÀM FIX ENCODING =====
+const fixEncoding = (str) => {
+    if (!str) return '';
+    try {
+        return Buffer.from(str, 'latin1').toString('utf8');
+    } catch (e) {
+        return str;
+    }
+};
+
+// ===== HÀM FIX DỮ LIỆU KHI LẤY RA =====
+const fixDocumentData = (doc) => {
+    if (!doc) return doc;
+
+    return doc.toJSON ? doc.toJSON() : doc;
+};
+
+const fixDocumentArray = (docs) => {
+    if (!docs || !Array.isArray(docs)) return docs;
+    return docs.map(doc => fixDocumentData(doc));
+};
+
+// 1. Upload tài liệu
 // 1. Upload tài liệu
 const uploadDocument = async (req, res) => {
     try {
@@ -18,11 +41,11 @@ const uploadDocument = async (req, res) => {
             title,
             description,
             is_public,
-            unit_id
+            unit_id,
+            parent_id
         } = req.body;
         const userId = req.userId;
 
-        // Kiểm tra file đã upload
         if (!req.file) {
             return res.status(400).json({
                 success: false,
@@ -30,7 +53,12 @@ const uploadDocument = async (req, res) => {
             });
         }
 
-        // Kiểm tra nếu là tài liệu công khai thì phải có unit_id
+        // ===== FIX ENCODING =====
+        const fixedFileName = fixEncoding(req.file.originalname);
+        let fixedTitle = title || fixedFileName;
+        let fixedDescription = description || '';
+
+        // Kiểm tra nếu là tài liệu công khai
         if (is_public === 'true' || is_public === true) {
             if (!unit_id) {
                 return res.status(400).json({
@@ -39,7 +67,6 @@ const uploadDocument = async (req, res) => {
                 });
             }
 
-            // Kiểm tra user có phải unit admin của đơn vị này không
             if (req.user.role !== 'SYSTEM_ADMIN' && req.user.role !== 'UNIT_ADMIN') {
                 return res.status(403).json({
                     success: false,
@@ -47,7 +74,6 @@ const uploadDocument = async (req, res) => {
                 });
             }
 
-            // Kiểm tra unit_id hợp lệ
             const unit = await Unit.findByPk(unit_id);
             if (!unit) {
                 return res.status(400).json({
@@ -56,7 +82,6 @@ const uploadDocument = async (req, res) => {
                 });
             }
 
-            // Kiểm tra user có thuộc đơn vị này hoặc đơn vị con không
             if (req.user.role !== 'SYSTEM_ADMIN') {
                 const userUnit = await Unit.findByPk(req.user.unit_id);
                 if (!unit.path.startsWith(userUnit.path) && req.user.unit_id !== parseInt(unit_id)) {
@@ -68,85 +93,124 @@ const uploadDocument = async (req, res) => {
             }
         }
 
-        // Tạo đường dẫn lưu file
+        if (parent_id) {
+            const parent = await Document.findOne({
+                where: {
+                    id: parent_id,
+                    is_folder: true,
+                    uploader_id: userId
+                }
+            });
+            if (!parent) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Folder cha không tồn tại hoặc bạn không có quyền truy cập'
+                });
+            }
+        }
+
+        // Lưu file
         const uploadDir = path.join(__dirname, '../../uploads');
         const userDir = path.join(uploadDir, String(userId));
 
-        // Tạo thư mục nếu chưa tồn tại
         if (!fs.existsSync(userDir)) {
             fs.mkdirSync(userDir, {
                 recursive: true
             });
         }
 
-        // Di chuyển file từ temp vào thư mục user
         const tempPath = req.file.path;
         const finalPath = path.join(userDir, req.file.filename);
         fs.renameSync(tempPath, finalPath);
 
-        // Tạo document trong database
+        // Tạo document
         const document = await Document.create({
-            title: title || req.file.originalname,
-            description: description || '',
-            file_name: req.file.originalname,
+            title: fixedTitle,
+            description: fixedDescription,
+            file_name: fixedFileName,
             file_path: `/uploads/${userId}/${req.file.filename}`,
             file_size: req.file.size,
             mime_type: req.file.mimetype,
-            file_extension: path.extname(req.file.originalname).substring(1),
+            file_extension: path.extname(fixedFileName).substring(1),
             is_public: is_public === 'true' || is_public === true,
+            is_folder: false,
             uploader_id: userId,
-            unit_id: is_public ? unit_id : null
+            unit_id: is_public ? unit_id : null,
+            parent_id: parent_id || null
         });
 
-        // Cập nhật dung lượng đã dùng của user
-        const user = await User.findByPk(userId);
-        await user.update({
-            used_storage: user.used_storage + req.file.size
-        });
-
-        // Ghi log
-        await sequelize.models.ActivityLog.create({
-            user_id: userId,
-            action: 'UPLOAD',
-            document_id: document.id,
-            details: {
-                file_name: req.file.originalname,
-                file_size: req.file.size,
-                is_public: document.is_public
+        // ===== CẬP NHẬT DUNG LƯỢNG USER =====
+        try {
+            const user = await User.findByPk(userId);
+            if (user) {
+                await user.update({
+                    used_storage: (user.used_storage || 0) + req.file.size
+                });
             }
-        });
+        } catch (updateError) {
+            console.warn('⚠️ Update storage error:', updateError.message);
+        }
 
+        // ===== GHI LOG - QUAN TRỌNG: THÊM TRY-CATCH =====
+        try {
+            await sequelize.models.ActivityLog.create({
+                user_id: userId,
+                action: 'UPLOAD',
+                document_id: document.id,
+                details: {
+                    file_name: fixedFileName,
+                    file_size: req.file.size,
+                    is_public: document.is_public
+                }
+            });
+        } catch (logError) {
+            console.warn('⚠️ Log error (ignored):', logError.message);
+        }
+
+        // ===== RESPONSE =====
         res.status(201).json({
             success: true,
             message: 'Upload tài liệu thành công',
-            data: document
+            data: fixDocumentData(document)
         });
 
     } catch (error) {
-        // Xóa file tạm nếu có lỗi
+        console.error('❌ Upload error:', error);
+        console.error('❌ Error stack:', error.stack);
+
         if (req.file && fs.existsSync(req.file.path)) {
-            fs.unlinkSync(req.file.path);
+            try {
+                fs.unlinkSync(req.file.path);
+            } catch (e) {
+                console.error('Cannot delete temp file:', e.message);
+            }
         }
 
         res.status(500).json({
             success: false,
-            message: 'Lỗi upload tài liệu',
-            error: error.message
+            message: 'Lỗi upload tài liệu: ' + error.message
         });
     }
 };
 
-// 2. Lấy danh sách tài liệu (có phân trang và lọc)
+// 2. Lấy danh sách tài liệu
 const getDocuments = async (req, res) => {
     try {
         const userId = req.userId;
         const {
             page = 1,
                 limit = 20,
-                type = 'all', // personal, public, shared, all
+                type = 'all',
                 is_important,
-                search
+                search,
+                parent_id
         } = req.query;
+
+        console.log('========================================');
+        console.log('📥 GET /documents');
+        console.log('📋 Query params:', req.query);
+        console.log('📋 parent_id:', parent_id);
+        console.log('========================================');
 
         const offset = (page - 1) * limit;
         let where = {};
@@ -154,13 +218,12 @@ const getDocuments = async (req, res) => {
             ['created_at', 'DESC']
         ];
 
-        // Xây dựng điều kiện lọc
+        // ===== XÂY DỰNG WHERE THEO TYPE =====
         if (type === 'personal') {
             where.uploader_id = userId;
             where.is_public = false;
         } else if (type === 'public') {
             where.is_public = true;
-            // User chỉ xem được tài liệu công khai của đơn vị mình và đơn vị con
             const user = await User.findByPk(userId);
             const unit = await Unit.findByPk(user.unit_id);
             const descendantUnits = await Unit.findAll({
@@ -176,7 +239,6 @@ const getDocuments = async (req, res) => {
                 [Op.in]: unitIds
             };
         } else if (type === 'shared') {
-            // Tài liệu được chia sẻ cho user
             const sharedDocIds = await DocumentShare.findAll({
                 where: {
                     shared_with_user_id: userId,
@@ -187,15 +249,14 @@ const getDocuments = async (req, res) => {
             where.id = {
                 [Op.in]: sharedDocIds.map(s => s.document_id)
             };
-        } else { // all
-            // Lấy tất cả tài liệu user có quyền xem
+        } else { // 'all'
             where = {
                 [Op.or]: [{
                         uploader_id: userId
-                    }, // Tài liệu của user
+                    },
                     {
                         is_public: true
-                    }, // Tài liệu công khai
+                    },
                     {
                         id: {
                             [Op.in]: sequelize.literal(`(
@@ -208,12 +269,26 @@ const getDocuments = async (req, res) => {
             };
         }
 
-        // Lọc theo tài liệu quan trọng
+        // ===== THÊM FILTER PARENT_ID (QUAN TRỌNG) =====
+        // Lọc theo folder cha - Áp dụng cho tất cả type
+        if (parent_id === 'null' || parent_id === null || parent_id === '') {
+            where.parent_id = null;
+            console.log('🔍 Filter: parent_id = null (root)');
+        } else if (parent_id) {
+            where.parent_id = parseInt(parent_id);
+            console.log('🔍 Filter: parent_id =', parseInt(parent_id));
+        } else {
+            console.log('🔍 No parent_id filter');
+        }
+
+        console.log('🔍 Final WHERE:', JSON.stringify(where, null, 2));
+
+        // ===== LỌC THEO TÀI LIỆU QUAN TRỌNG =====
         if (is_important === 'true') {
             where.is_important = true;
         }
 
-        // Tìm kiếm theo tên hoặc mô tả
+        // ===== TÌM KIẾM =====
         if (search) {
             where[Op.or] = [{
                     title: {
@@ -233,7 +308,7 @@ const getDocuments = async (req, res) => {
             ];
         }
 
-        // Lấy danh sách tài liệu
+        // ===== LẤY DANH SÁCH =====
         const {
             count,
             rows
@@ -255,10 +330,13 @@ const getDocuments = async (req, res) => {
             offset: parseInt(offset)
         });
 
+        // ===== FIX DỮ LIỆU TRƯỚC KHI TRẢ VỀ =====
+        const fixedRows = fixDocumentArray(rows);
+
         res.json({
             success: true,
             data: {
-                documents: rows,
+                documents: fixedRows,
                 pagination: {
                     total: count,
                     page: parseInt(page),
@@ -269,6 +347,7 @@ const getDocuments = async (req, res) => {
         });
 
     } catch (error) {
+        console.error('❌ Get documents error:', error);
         res.status(500).json({
             success: false,
             message: 'Lỗi lấy danh sách tài liệu',
@@ -276,7 +355,6 @@ const getDocuments = async (req, res) => {
         });
     }
 };
-
 // 3. Lấy chi tiết tài liệu
 const getDocumentById = async (req, res) => {
     try {
@@ -287,16 +365,14 @@ const getDocumentById = async (req, res) => {
 
         const document = await Document.findByPk(id, {
             include: [{
-                    model: User,
-                    as: 'uploader',
-                    attributes: ['id', 'username', 'full_name']
-                },
-                {
-                    model: Unit,
-                    as: 'unit',
-                    attributes: ['id', 'name', 'path']
-                }
-            ]
+                model: User,
+                as: 'uploader',
+                attributes: ['id', 'username', 'full_name']
+            }, {
+                model: Unit,
+                as: 'unit',
+                attributes: ['id', 'name', 'path']
+            }]
         });
 
         if (!document) {
@@ -306,7 +382,6 @@ const getDocumentById = async (req, res) => {
             });
         }
 
-        // Kiểm tra quyền xem
         const hasPermission = await checkDocumentViewPermission(userId, document);
         if (!hasPermission) {
             return res.status(403).json({
@@ -315,12 +390,12 @@ const getDocumentById = async (req, res) => {
             });
         }
 
-        // Tăng view count
         await document.increment('view_count');
 
+        // ===== FIX DỮ LIỆU TRƯỚC KHI TRẢ VỀ =====
         res.json({
             success: true,
-            data: document
+            data: fixDocumentData(document)
         });
 
     } catch (error) {
@@ -332,7 +407,7 @@ const getDocumentById = async (req, res) => {
     }
 };
 
-// 4. Cập nhật tài liệu
+// 4. Cập nhật tài liệu (giữ nguyên, đã có fix)
 const updateDocument = async (req, res) => {
     try {
         const {
@@ -353,7 +428,6 @@ const updateDocument = async (req, res) => {
             });
         }
 
-        // Kiểm tra quyền sửa
         if (document.uploader_id !== userId && req.user.role !== 'SYSTEM_ADMIN') {
             return res.status(403).json({
                 success: false,
@@ -361,14 +435,12 @@ const updateDocument = async (req, res) => {
             });
         }
 
-        // Cập nhật
         await document.update({
-            title: title || document.title,
-            description: description !== undefined ? description : document.description,
+            title: title ? fixEncoding(title) : document.title,
+            description: description !== undefined ? fixEncoding(description) : document.description,
             is_important: is_important !== undefined ? is_important : document.is_important
         });
 
-        // Ghi log
         await sequelize.models.ActivityLog.create({
             user_id: userId,
             action: 'UPDATE',
@@ -385,7 +457,7 @@ const updateDocument = async (req, res) => {
         res.json({
             success: true,
             message: 'Cập nhật tài liệu thành công',
-            data: document
+            data: fixDocumentData(document)
         });
 
     } catch (error) {
@@ -397,6 +469,7 @@ const updateDocument = async (req, res) => {
     }
 };
 
+// 5. Xóa tài liệu
 // 5. Xóa tài liệu
 const deleteDocument = async (req, res) => {
     try {
@@ -413,7 +486,6 @@ const deleteDocument = async (req, res) => {
             });
         }
 
-        // Kiểm tra quyền xóa
         if (document.uploader_id !== userId && req.user.role !== 'SYSTEM_ADMIN') {
             return res.status(403).json({
                 success: false,
@@ -421,31 +493,44 @@ const deleteDocument = async (req, res) => {
             });
         }
 
+        // ===== XÓA ACTIVITY LOGS TRƯỚC =====
+        try {
+            await sequelize.models.ActivityLog.destroy({
+                where: {
+                    document_id: id
+                }
+            });
+            console.log('✅ Activity logs deleted for document:', id);
+        } catch (logDeleteError) {
+            console.warn('⚠️ Cannot delete activity logs:', logDeleteError.message);
+        }
+
         // Xóa file vật lý
         const filePath = path.join(__dirname, '../..', document.file_path);
         if (fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
+            try {
+                fs.unlinkSync(filePath);
+                console.log('✅ File deleted:', filePath);
+            } catch (fileError) {
+                console.warn('⚠️ Cannot delete file:', fileError.message);
+            }
         }
 
         // Xóa trong database
         await document.destroy();
+        console.log('✅ Document deleted from database:', id);
 
         // Cập nhật dung lượng user
-        const user = await User.findByPk(userId);
-        await user.update({
-            used_storage: user.used_storage - document.file_size
-        });
-
-        // Ghi log
-        await sequelize.models.ActivityLog.create({
-            user_id: userId,
-            action: 'DELETE',
-            document_id: document.id,
-            details: {
-                file_name: document.file_name,
-                file_size: document.file_size
+        try {
+            const user = await User.findByPk(userId);
+            if (user) {
+                await user.update({
+                    used_storage: Math.max(0, (user.used_storage || 0) - document.file_size)
+                });
             }
-        });
+        } catch (updateError) {
+            console.warn('⚠️ Cannot update storage:', updateError.message);
+        }
 
         res.json({
             success: true,
@@ -453,10 +538,12 @@ const deleteDocument = async (req, res) => {
         });
 
     } catch (error) {
+        console.error('❌ Delete error:', error);
+        console.error('❌ Error stack:', error.stack);
+
         res.status(500).json({
             success: false,
-            message: 'Lỗi xóa tài liệu',
-            error: error.message
+            message: 'Lỗi xóa tài liệu: ' + error.message
         });
     }
 };
@@ -477,7 +564,6 @@ const toggleImportant = async (req, res) => {
             });
         }
 
-        // Kiểm tra quyền
         if (document.uploader_id !== userId && req.user.role !== 'SYSTEM_ADMIN') {
             return res.status(403).json({
                 success: false,
@@ -508,14 +594,10 @@ const toggleImportant = async (req, res) => {
 
 // Hàm hỗ trợ kiểm tra quyền xem
 const checkDocumentViewPermission = async (userId, document) => {
-    // System admin có toàn quyền
     const user = await User.findByPk(userId);
     if (user.role === 'SYSTEM_ADMIN') return true;
-
-    // Uploader có toàn quyền
     if (document.uploader_id === userId) return true;
 
-    // Tài liệu công khai
     if (document.is_public && document.unit_id) {
         const unit = await Unit.findByPk(document.unit_id);
         const userUnit = await Unit.findByPk(user.unit_id);
@@ -524,7 +606,6 @@ const checkDocumentViewPermission = async (userId, document) => {
         }
     }
 
-    // Tài liệu được chia sẻ
     const share = await DocumentShare.findOne({
         where: {
             document_id: document.id,
@@ -536,11 +617,132 @@ const checkDocumentViewPermission = async (userId, document) => {
     return !!share;
 };
 
+// ===== THÊM VÀO CUỐI FILE =====
+
+// 7. Tạo folder mới
+const createFolder = async (req, res) => {
+    try {
+        const {
+            name,
+            parent_id
+        } = req.body;
+        const userId = req.userId;
+
+        if (!name) {
+            return res.status(400).json({
+                success: false,
+                message: 'Vui lòng nhập tên folder'
+            });
+        }
+
+        // Kiểm tra folder đã tồn tại chưa
+        const existingFolder = await Document.findOne({
+            where: {
+                title: name,
+                is_folder: true,
+                uploader_id: userId,
+                parent_id: parent_id || null
+            }
+        });
+
+        if (existingFolder) {
+            return res.status(400).json({
+                success: false,
+                message: 'Folder đã tồn tại'
+            });
+        }
+
+        // Tạo folder
+        const folder = await Document.create({
+            title: name,
+            description: '',
+            file_name: '',
+            file_path: '',
+            file_size: 0,
+            mime_type: 'folder',
+            file_extension: '',
+            is_folder: true,
+            is_public: false,
+            is_important: false,
+            uploader_id: userId,
+            parent_id: parent_id || null,
+            unit_id: null
+        });
+
+        res.status(201).json({
+            success: true,
+            message: 'Tạo folder thành công',
+            data: folder
+        });
+
+    } catch (error) {
+        console.error('❌ Create folder error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Lỗi tạo folder',
+            error: error.message
+        });
+    }
+};
+
+// 8. Lấy nội dung folder
+const getFolderContents = async (req, res) => {
+    try {
+        const userId = req.userId;
+        const {
+            folderId
+        } = req.params;
+
+        // Kiểm tra folder tồn tại và thuộc về user
+        const folder = await Document.findOne({
+            where: {
+                id: folderId,
+                uploader_id: userId,
+                is_folder: true
+            }
+        });
+
+        if (!folder) {
+            return res.status(404).json({
+                success: false,
+                message: 'Không tìm thấy folder'
+            });
+        }
+
+        // Lấy tất cả file và folder bên trong
+        const contents = await Document.findAll({
+            where: {
+                uploader_id: userId,
+                parent_id: folderId // ← CHỈ LẤY FILE TRONG FOLDER NÀY
+            },
+            order: [
+                ['is_folder', 'DESC'],
+                ['title', 'ASC']
+            ]
+        });
+
+        res.json({
+            success: true,
+            data: contents
+        });
+
+    } catch (error) {
+        console.error('❌ Get folder contents error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Lỗi lấy nội dung folder',
+            error: error.message
+        });
+    }
+};
+
 module.exports = {
     uploadDocument,
     getDocuments,
     getDocumentById,
     updateDocument,
     deleteDocument,
-    toggleImportant
+    toggleImportant,
+    createFolder, // ← THÊM DÒNG NÀY
+    getFolderContents
 };

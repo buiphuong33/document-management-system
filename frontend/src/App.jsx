@@ -7,16 +7,11 @@ import Dashboard from "./pages/Dashboard";
 import Documents from "./pages/Documents";
 import Upload from "./pages/Upload";
 
-// Protected Route component
+// Protected Route
 const ProtectedRoute = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
-
-  if (loading) return <div>Đang tải...</div>;
-
-  if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
-  }
-
+  if (loading) return <div>Loading...</div>;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
   return children;
 };
 

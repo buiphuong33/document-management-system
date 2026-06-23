@@ -28,4 +28,9 @@ router.delete('/:id', documentController.deleteDocument);
 // Đánh dấu quan trọng
 router.patch('/:id/important', documentController.toggleImportant);
 
+router.post('/folders', authMiddleware, documentController.createFolder);
+
+// Lấy nội dung folder
+router.get('/folders/:folderId/contents', authMiddleware, documentController.getFolderContents);
+
 module.exports = router;

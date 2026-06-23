@@ -20,7 +20,7 @@ app.use(helmet());
 
 // CORS
 app.use(cors({
-    origin: ['http://localhost:3001', 'http://localhost:3000', 'http://localhost:5173', 'http://localhost:5176'],
+    origin: ['http://localhost:3001', 'http://localhost:3000', 'http://localhost:5173', 'http://localhost:5174', 'http://localhost:5176'],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization']
@@ -60,12 +60,16 @@ app.use((req, res) => {
 
 // Error handler
 app.use((err, req, res, next) => {
-    console.error('Error:', err.stack);
+    console.error('❌ ERROR DETAILS:', err.stack); // ← In đầy đủ lỗi
+    console.error('❌ ERROR MESSAGE:', err.message);
+    console.error('❌ ERROR NAME:', err.name);
+
     res.status(err.statusCode || 500).json({
         success: false,
         message: err.message || 'Lỗi server',
         ...(process.env.NODE_ENV === 'development' && {
-            stack: err.stack
+            stack: err.stack,
+            details: err.details || null
         })
     });
 });
