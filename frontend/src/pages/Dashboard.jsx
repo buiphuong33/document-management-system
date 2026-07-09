@@ -224,7 +224,11 @@ const Dashboard = () => {
   };
 
   const formatFileSize = (bytes) => {
-    if (bytes === 0) return "0 Bytes";
+    // ===== XỬ LÝ FOLDER =====
+    if (bytes === null || bytes === undefined || bytes === 0) {
+      return "—"; // Hoặc "Folder" tùy thích
+    }
+
     const k = 1024;
     const sizes = ["Bytes", "KB", "MB", "GB"];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
@@ -253,7 +257,7 @@ const Dashboard = () => {
       {/* Welcome */}
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-gray-900">
-          Chào mừng trở lại, {user?.full_name || "User"} 👋
+          Welcome, {user?.full_name || "User"}
         </h1>
         <p className="text-sm text-gray-500 mt-1">
           Dưới đây là tổng quan về tài liệu của bạn
@@ -326,7 +330,7 @@ const Dashboard = () => {
           </h2>
           <Link
             to="/documents"
-            className="text-sm text-blue-600 hover:text-blue-800"
+            className="text-sm text-orange-600 hover:text-orange-800"
           >
             Xem tất cả →
           </Link>
@@ -334,14 +338,14 @@ const Dashboard = () => {
         <div className="p-6">
           {loading ? (
             <div className="flex justify-center py-8">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-orange-600" />
             </div>
           ) : documents.length === 0 ? (
             <div className="text-center py-8">
               <p className="text-gray-500">Chưa có tài liệu nào</p>
               <button
                 onClick={() => setIsUploadModalOpen(true)}
-                className="text-blue-600 hover:text-blue-800 text-sm mt-2 inline-block"
+                className="text-orange-600 hover:text-orange-800 text-sm mt-2 inline-block"
               >
                 Upload tài liệu đầu tiên →
               </button>
@@ -360,17 +364,23 @@ const Dashboard = () => {
                     <div>
                       <Link
                         to={`/documents/${doc.id}`}
-                        className="font-medium text-gray-900 hover:text-blue-600"
+                        className="font-medium text-gray-900 hover:text-orange-600"
                       >
                         {doc.title}
                       </Link>
+                      {/* Hiển thị thông tin file/folder */}
                       <div className="flex items-center gap-3 text-xs text-gray-500 mt-0.5">
-                        <span>{doc.file_name}</span>
-                        <span>•</span>
-                        <span>{formatFileSize(doc.file_size)}</span>
+                        {/* ===== HIỂN THỊ DUNG LƯỢNG ===== */}
+                        {doc.is_folder ? (
+                          <span className="text-gray-400">Folder</span>
+                        ) : (
+                          <span>{formatFileSize(doc.file_size)}</span>
+                        )}
+
                         {doc.is_important && (
                           <span className="text-yellow-500">⭐</span>
                         )}
+
                         <span
                           className={`px-2 py-0.5 rounded text-xs ${
                             doc.is_public
@@ -378,7 +388,7 @@ const Dashboard = () => {
                               : "bg-gray-100 text-gray-700"
                           }`}
                         >
-                          {doc.is_public ? "Công khai" : "Cá nhân"}
+                          {doc.is_public ? "Public" : "Private"}
                         </span>
                       </div>
                     </div>

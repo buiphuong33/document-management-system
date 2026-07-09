@@ -45,11 +45,11 @@ const Register = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-500 to-purple-600 p-4">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-orange-500 to-purple-600 p-4">
       <div className="bg-white rounded-2xl shadow-2xl p-10 w-full max-w-md animate-fadeInUp">
         {/* Icon */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full shadow-lg">
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-orange-500 to-purple-600 rounded-full shadow-lg">
             <svg
               className="w-8 h-8 text-white"
               viewBox="0 0 24 24"
@@ -96,7 +96,7 @@ const Register = () => {
               value={formData.full_name}
               onChange={handleChange}
               placeholder="Nhập họ và tên"
-              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:border-blue-500 focus:ring-4 focus:ring-blue-500/20 transition-all outline-none bg-gray-50 focus:bg-white"
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:border-orange-500 focus:ring-4 focus:ring-orange-500/20 transition-all outline-none bg-gray-50 focus:bg-white"
               required
               disabled={loading}
             />
@@ -112,7 +112,7 @@ const Register = () => {
               value={formData.username}
               onChange={handleChange}
               placeholder="Nhập tên đăng nhập"
-              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:border-blue-500 focus:ring-4 focus:ring-blue-500/20 transition-all outline-none bg-gray-50 focus:bg-white"
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:border-orange-500 focus:ring-4 focus:ring-orange-500/20 transition-all outline-none bg-gray-50 focus:bg-white"
               required
               disabled={loading}
             />
@@ -128,7 +128,7 @@ const Register = () => {
               value={formData.email}
               onChange={handleChange}
               placeholder="Nhập email"
-              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:border-blue-500 focus:ring-4 focus:ring-blue-500/20 transition-all outline-none bg-gray-50 focus:bg-white"
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:border-orange-500 focus:ring-4 focus:ring-orange-500/20 transition-all outline-none bg-gray-50 focus:bg-white"
               required
               disabled={loading}
             />
@@ -144,7 +144,7 @@ const Register = () => {
               value={formData.password}
               onChange={handleChange}
               placeholder="Nhập mật khẩu"
-              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:border-blue-500 focus:ring-4 focus:ring-blue-500/20 transition-all outline-none bg-gray-50 focus:bg-white"
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:border-orange-500 focus:ring-4 focus:ring-orange-500/20 transition-all outline-none bg-gray-50 focus:bg-white"
               required
               disabled={loading}
             />
@@ -158,18 +158,18 @@ const Register = () => {
               name="unit_id"
               value={formData.unit_id}
               onChange={handleChange}
-              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:border-blue-500 focus:ring-4 focus:ring-blue-500/20 transition-all outline-none bg-gray-50 focus:bg-white"
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:border-orange-500 focus:ring-4 focus:ring-orange-500/20 transition-all outline-none bg-gray-50 focus:bg-white"
               disabled={loading}
             >
-              <option value="1">🏢 Công ty ABC</option>
-              <option value="2">🔧 Phòng Kỹ thuật</option>
-              <option value="3">📊 Phòng Kinh doanh</option>
+              <option value="1">Công ty ABC</option>
+              <option value="2">Phòng Kỹ thuật</option>
+              <option value="3">Phòng Kinh doanh</option>
             </select>
           </div>
 
           <button
             type="submit"
-            className="w-full py-3.5 bg-gradient-to-r from-blue-500 to-purple-600 text-white font-semibold rounded-xl transition-all duration-300 hover:shadow-lg hover:shadow-blue-500/30 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-70 disabled:cursor-not-allowed text-base"
+            className="w-full py-3.5 bg-gradient-to-r from-orange-500 to-purple-600 text-white font-semibold rounded-xl transition-all duration-300 hover:shadow-lg hover:shadow-orange-500/30 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-70 disabled:cursor-not-allowed text-base"
             disabled={loading}
           >
             {loading ? "Đang xử lý..." : "Đăng ký"}
@@ -180,7 +180,7 @@ const Register = () => {
         <div className="text-center mt-6 pt-5 border-t border-gray-100">
           <Link
             to="/login"
-            className="text-blue-500 font-semibold text-sm hover:text-blue-700 transition-colors"
+            className="text-orange-500 font-semibold text-sm hover:text-orange-700 transition-colors"
           >
             Đã có tài khoản? Đăng nhập
           </Link>

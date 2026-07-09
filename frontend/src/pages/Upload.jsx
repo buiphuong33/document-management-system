@@ -97,7 +97,7 @@ const Upload = () => {
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500"
+            className="w-full px-3 py-2 border border-gray-300 rounded focus:ring-orange-500 focus:border-orange-500"
             required
           />
         </div>
@@ -111,7 +111,7 @@ const Upload = () => {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows="3"
-            className="w-full px-3 py-2 border border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500"
+            className="w-full px-3 py-2 border border-gray-300 rounded focus:ring-orange-500 focus:border-orange-500"
           />
         </div>
 
@@ -121,7 +121,7 @@ const Upload = () => {
             type="checkbox"
             checked={isPublic}
             onChange={(e) => setIsPublic(e.target.checked)}
-            className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+            className="h-4 w-4 text-orange-600 focus:ring-orange-500 border-gray-300 rounded"
           />
           <label className="ml-2 block text-sm text-gray-700">
             Tài liệu công khai (cho đơn vị)
@@ -139,7 +139,7 @@ const Upload = () => {
               placeholder="Nhập Unit ID"
               value={unitId}
               onChange={(e) => setUnitId(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500"
+              className="w-full px-3 py-2 border border-gray-300 rounded focus:ring-orange-500 focus:border-orange-500"
               required
             />
             <p className="mt-1 text-xs text-gray-500">
@@ -152,7 +152,7 @@ const Upload = () => {
         <button
           type="submit"
           disabled={loading}
-          className="w-full bg-blue-600 text-white py-2 px-4 rounded hover:bg-blue-700 disabled:opacity-50"
+          className="w-full bg-orange-600 text-white py-2 px-4 rounded hover:bg-orange-700 disabled:opacity-50"
         >
           {loading ? "Đang upload..." : "Upload tài liệu"}
         </button>

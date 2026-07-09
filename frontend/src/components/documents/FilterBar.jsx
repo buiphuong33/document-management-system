@@ -18,15 +18,15 @@ const FilterBar = ({
           className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white"
         >
           <option value="all">Tất cả</option>
-          <option value="personal">Cá nhân</option>
-          <option value="public">Công khai</option>
-          <option value="shared">Được chia sẻ</option>
+          <option value="personal">Private</option>
+          <option value="public">Public</option>
+          <option value="shared">Shared</option>
         </select>
 
         <div className="relative">
           <input
             type="text"
-            placeholder="Tìm kiếm..."
+            placeholder="Search..."
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             onKeyPress={(e) => e.key === "Enter" && onSearchSubmit()}
@@ -53,7 +53,7 @@ const FilterBar = ({
           onClick={onSearchSubmit}
           className="px-4 py-2 bg-gray-100 rounded-lg hover:bg-gray-200 transition text-sm"
         >
-          Tìm kiếm
+          Search
         </button>
       </div>
 

@@ -54,11 +54,19 @@ const User = sequelize.define('User', {
     },
     storage_quota: {
         type: DataTypes.BIGINT,
-        defaultValue: 10737418240 // 10GB
+        defaultValue: 10737418240,
+        get() {
+            const value = this.getDataValue('storage_quota');
+            return value ? Number(value) : 10737418240;
+        } // 10GB
     },
     used_storage: {
         type: DataTypes.BIGINT,
-        defaultValue: 0
+        defaultValue: 0,
+        get() {
+            const value = this.getDataValue('used_storage');
+            return value ? Number(value) : 0;
+        }
     },
     is_active: {
         type: DataTypes.BOOLEAN,

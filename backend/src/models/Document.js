@@ -30,6 +30,11 @@ const Document = sequelize.define('Document', {
         type: DataTypes.STRING(500),
         allowNull: false
     },
+    thumb_path: {
+        type: DataTypes.STRING(500),
+        allowNull: true,
+        defaultValue: null
+    },
     file_size: {
         type: DataTypes.BIGINT,
         allowNull: false
@@ -95,7 +100,8 @@ const Document = sequelize.define('Document', {
     tableName: 'documents',
     timestamps: true,
     createdAt: 'created_at',
-    updatedAt: 'updated_at'
+    updatedAt: 'updated_at',
+    paranoid: true
 });
 
 Document.hasMany(Document, {

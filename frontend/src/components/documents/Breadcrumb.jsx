@@ -16,9 +16,9 @@ const Breadcrumb = ({ items, onNavigate }) => {
     <div className="flex items-center gap-2 text-sm text-gray-500">
       <button
         onClick={() => handleClick(-1)}
-        className="text-blue-600 hover:text-blue-800 font-medium"
+        className="text-orange-600 hover:text-orange-800 font-medium"
       >
-        My Drive
+        My Documents
       </button>
       {items.map((item, index) => (
         <Fragment key={getUniqueKey(item, index)}>

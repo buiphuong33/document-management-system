@@ -16,8 +16,16 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 // Middleware
-app.use(helmet());
-
+if (process.env.NODE_ENV === 'production') {
+    app.use(helmet());
+} else {
+    // Development: KHÔNG DÙNG HELMET
+    // Chỉ dùng các header cần thiết
+    app.use((req, res, next) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        next();
+    });
+}
 // CORS
 app.use(cors({
     origin: ['http://localhost:3001', 'http://localhost:3000', 'http://localhost:5173', 'http://localhost:5174', 'http://localhost:5176'],
@@ -32,7 +40,7 @@ app.use(morgan('dev'));
 // Rate limiting
 const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 100
+    max: 1000
 });
 app.use('/api', limiter);
 
@@ -46,6 +54,7 @@ app.use(express.urlencoded({
 
 // Static files
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads/thumbs', express.static(path.join(__dirname, 'uploads/thumbs')));
 
 // Routes
 app.use('/api', routes);

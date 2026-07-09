@@ -74,7 +74,7 @@ const CreateFolderModal = ({ isOpen, onClose, onSuccess, parentId }) => {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Nhập tên folder..."
-              className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+              className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition"
               autoFocus
               disabled={loading}
             />
@@ -92,7 +92,7 @@ const CreateFolderModal = ({ isOpen, onClose, onSuccess, parentId }) => {
             <button
               type="submit"
               disabled={loading}
-              className="flex-1 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition font-medium disabled:opacity-50"
+              className="flex-1 px-4 py-2.5 bg-orange-600 text-white rounded-lg hover:bg-orange-700 transition font-medium disabled:opacity-50"
             >
               {loading ? "Đang tạo..." : "Tạo folder"}
             </button>

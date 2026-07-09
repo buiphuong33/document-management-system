@@ -8,7 +8,7 @@ import FileGrid from "../components/documents/FileGrid";
 import FileList from "../components/documents/FileList";
 import Breadcrumb from "../components/documents/Breadcrumb";
 import FilterBar from "../components/documents/FilterBar";
-
+import ShareModal from "../components/documents/ShareModal";
 const Documents = () => {
   const { user } = useAuth();
   const [documents, setDocuments] = useState([]);
@@ -20,6 +20,8 @@ const Documents = () => {
   const [isCreateFolderModalOpen, setIsCreateFolderModalOpen] = useState(false);
   const [currentPath, setCurrentPath] = useState([]);
   const [currentFolderId, setCurrentFolderId] = useState(null);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [shareDocumentId, setShareDocumentId] = useState(null);
 
   useEffect(() => {
     fetchDocuments();
@@ -29,14 +31,12 @@ const Documents = () => {
     try {
       setLoading(true);
 
-      // Nếu đang ở trong folder
       if (currentFolderId) {
         const response = await axios.get(
           `/documents/folders/${currentFolderId}/contents`,
         );
         setDocuments(response.data.data || []);
       } else {
-        // Ở root: lấy file không có parent_id
         const response = await axios.get("/documents", {
           params: {
             type: filter,
@@ -61,6 +61,11 @@ const Documents = () => {
     } catch (error) {
       alert("Lỗi xóa tài liệu");
     }
+  };
+
+  const handleShare = (documentId) => {
+    setShareDocumentId(documentId);
+    setShareModalOpen(true);
   };
 
   const handleToggleImportant = async (id) => {
@@ -108,9 +113,12 @@ const Documents = () => {
   }));
 
   return (
-    <Layout>
+    <Layout
+      onUploadClick={() => setIsUploadModalOpen(true)} // ← Truyền hàm mở modal
+      onCreateFolderClick={() => setIsCreateFolderModalOpen(true)} // ← Truyền hàm mở modal
+    >
       <div className="p-6">
-        {/* Header */}
+        {/* Header - ĐÃ XÓA CÁC NÚT */}
         <div className="flex justify-between items-center mb-4">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Tài liệu</h1>
@@ -119,46 +127,7 @@ const Documents = () => {
               onNavigate={handleBreadcrumbNavigate}
             />
           </div>
-          <div className="flex gap-2">
-            <button
-              onClick={() => setIsCreateFolderModalOpen(true)}
-              className="flex items-center gap-2 bg-yellow-600 text-white px-4 py-2 rounded-lg hover:bg-yellow-700 transition"
-            >
-              <svg
-                className="w-5 h-5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 4v16m8-8H4"
-                />
-              </svg>
-              <span>Folder mới</span>
-            </button>
-            <button
-              onClick={() => setIsUploadModalOpen(true)}
-              className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition"
-            >
-              <svg
-                className="w-5 h-5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
-                />
-              </svg>
-              <span>Upload</span>
-            </button>
-          </div>
+          {/* Không còn nút Upload và Folder mới ở đây nữa */}
         </div>
 
         {/* Filter Bar */}
@@ -180,12 +149,15 @@ const Documents = () => {
             onToggleImportant={handleToggleImportant}
             onDelete={handleDelete}
             onDoubleClick={handleDoubleClick}
+            onShare={handleShare}
           />
         ) : (
           <FileList
             items={items}
             onToggleImportant={handleToggleImportant}
             onDelete={handleDelete}
+            onShare={handleShare}
+            onDoubleClick={handleDoubleClick}
           />
         )}
 
@@ -196,11 +168,22 @@ const Documents = () => {
         )}
       </div>
 
+      {/* Modals */}
       <UploadModal
         isOpen={isUploadModalOpen}
         onClose={() => setIsUploadModalOpen(false)}
         onUploadSuccess={handleUploadSuccess}
         parentId={currentFolderId}
+      />
+
+      <ShareModal
+        isOpen={shareModalOpen}
+        onClose={() => {
+          setShareModalOpen(false);
+          setShareDocumentId(null);
+        }}
+        documentId={shareDocumentId}
+        onShareSuccess={fetchDocuments}
       />
 
       <CreateFolderModal

@@ -60,7 +60,12 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess, parentId }) => {
   const [unitId, setUnitId] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [uploadMode, setUploadMode] = useState("file"); // 'file' | 'folder'
+  const [uploadMode, setUploadMode] = useState("file");
+  const [uploadProgress, setUploadProgress] = useState(0);
+
+  // ===== KIỂM TRA QUYỀN UPLOAD PUBLIC =====
+  const canUploadPublic =
+    user?.role === "SYSTEM_ADMIN" || user?.role === "UNIT_ADMIN";
 
   const resetForm = () => {
     setFiles([]);
@@ -70,6 +75,7 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess, parentId }) => {
     setUnitId("");
     setError("");
     setUploadMode("file");
+    setUploadProgress(0);
   };
 
   const handleClose = () => {
@@ -81,7 +87,6 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess, parentId }) => {
     const selectedFiles = Array.from(e.target.files);
     if (selectedFiles.length > 0) {
       setFiles(selectedFiles);
-      // Nếu chỉ có 1 file và chưa có title, dùng tên file làm title
       if (selectedFiles.length === 1 && !title) {
         setTitle(selectedFiles[0].name);
       }
@@ -92,13 +97,67 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess, parentId }) => {
     const selectedFiles = Array.from(e.target.files);
     if (selectedFiles.length > 0) {
       setFiles(selectedFiles);
-      // Lấy tên folder đầu tiên (tất cả file cùng folder)
       const firstFile = selectedFiles[0];
       const folderName = firstFile.webkitRelativePath.split("/")[0];
       if (!title) {
         setTitle(folderName);
       }
     }
+  };
+
+  // ===== HÀM REFRESH STORAGE =====
+  const refreshStorageInfo = async () => {
+    try {
+      // Gọi API storage với timestamp để tránh cache
+      const response = await axios.get("/api/users/storage", {
+        params: {
+          _t: Date.now() // Force refresh
+        },
+        headers: {
+          'Cache-Control': 'no-cache',
+          'Pragma': 'no-cache'
+        }
+      });
+      
+      if (response.data.success) {
+        // Dispatch event để các component khác cập nhật
+        window.dispatchEvent(new CustomEvent('storageUpdated', {
+          detail: response.data.data
+        }));
+        
+        return response.data.data;
+      }
+    } catch (error) {
+      console.error("❌ Error refreshing storage:", error);
+    }
+  };
+
+  // ===== HÀM UPLOAD FILE =====
+  const uploadFile = async (file) => {
+    const fileFormData = new FormData();
+    fileFormData.append("file", file);
+    fileFormData.append("title", file.name);
+    fileFormData.append("description", description || "");
+    fileFormData.append("is_public", isPublic);
+    if (isPublic && unitId) {
+      fileFormData.append("unit_id", unitId);
+    }
+    if (parentId) {
+      fileFormData.append("parent_id", parentId);
+    }
+
+    return await axios.post("/documents", fileFormData, {
+      headers: { 
+        "Content-Type": "multipart/form-data" 
+      },
+      // ===== THÊM PROGRESS =====
+      onUploadProgress: (progressEvent) => {
+        const percentCompleted = Math.round(
+          (progressEvent.loaded * 100) / progressEvent.total
+        );
+        setUploadProgress(percentCompleted);
+      },
+    });
   };
 
   const handleSubmit = async (e) => {
@@ -111,46 +170,39 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess, parentId }) => {
 
     setLoading(true);
     setError("");
+    setUploadProgress(0);
 
-    const formData = new FormData();
-    formData.append("title", title || files[0].name);
-    formData.append("description", description || "");
-    formData.append("is_public", isPublic);
-    if (isPublic && unitId) {
-      formData.append("unit_id", unitId);
-    }
-    if (parentId) {
-      formData.append("parent_id", parentId);
-    }
-
-    // Upload từng file
     try {
-      for (const file of files) {
-        const fileFormData = new FormData();
-        fileFormData.append("file", file);
-        fileFormData.append("title", file.name);
-        fileFormData.append("description", description || "");
-        fileFormData.append("is_public", isPublic);
-        if (isPublic && unitId) {
-          fileFormData.append("unit_id", unitId);
-        }
-        if (parentId) {
-          fileFormData.append("parent_id", parentId);
-        }
-
-        await axios.post("/documents", fileFormData, {
-          headers: { "Content-Type": "multipart/form-data" },
-        });
+      // Upload từng file
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        await uploadFile(file);
+        
+        // Cập nhật progress cho từng file
+        const progress = Math.round(((i + 1) / files.length) * 100);
+        setUploadProgress(progress);
       }
 
+      // ===== QUAN TRỌNG: ĐỢI DB COMMIT =====
+      await new Promise(resolve => setTimeout(resolve, 500));
+
+      // ===== REFRESH STORAGE SAU KHI UPLOAD =====
+      await refreshStorageInfo();
+
+      // ===== GỌI CALLBACK =====
       if (onUploadSuccess) {
-        onUploadSuccess();
+        await onUploadSuccess();
       }
+
+      // ===== ĐÓNG MODAL =====
       handleClose();
+
     } catch (error) {
+      console.error("❌ Upload error:", error);
       setError(error.response?.data?.message || "Lỗi upload");
     } finally {
       setLoading(false);
+      setUploadProgress(0);
     }
   };
 
@@ -179,7 +231,7 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess, parentId }) => {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Chọn chế độ upload: File hoặc Folder */}
+            {/* Chế độ upload */}
             <div className="flex gap-2 bg-gray-100 rounded-lg p-1">
               <button
                 type="button"
@@ -218,7 +270,7 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess, parentId }) => {
                       ? handleFileChange
                       : handleFolderChange
                   }
-                  className="w-full p-3 border-2 border-dashed border-gray-300 rounded-xl cursor-pointer hover:border-blue-500 transition file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                  className="w-full p-3 border-2 border-dashed border-gray-300 rounded-xl cursor-pointer hover:border-orange-500 transition file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-orange-50 file:text-orange-700 hover:file:bg-orange-100"
                   multiple={uploadMode === "folder"}
                   {...(uploadMode === "folder" && { webkitdirectory: true })}
                   required
@@ -241,7 +293,7 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess, parentId }) => {
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="mt-1 w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                className="mt-1 w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition"
                 placeholder="Nhập tiêu đề tài liệu"
                 required
               />
@@ -256,42 +308,62 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess, parentId }) => {
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 rows="3"
-                className="mt-1 w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition resize-none"
+                className="mt-1 w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition resize-none"
                 placeholder="Nhập mô tả (tùy chọn)"
               />
             </div>
 
-            {/* Public checkbox */}
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="isPublic"
-                checked={isPublic}
-                onChange={(e) => setIsPublic(e.target.checked)}
-                className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-              />
-              <label htmlFor="isPublic" className="text-sm text-gray-700">
-                Tài liệu công khai (cho đơn vị)
-              </label>
-            </div>
+            {/* ===== PUBLIC CHECKBOX (CHỈ HIỂN THỊ KHI CÓ QUYỀN) ===== */}
+            {canUploadPublic && (
+              <>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="isPublic"
+                    checked={isPublic}
+                    onChange={(e) => setIsPublic(e.target.checked)}
+                    className="w-4 h-4 text-orange-600 border-gray-300 rounded focus:ring-orange-500"
+                  />
+                  <label htmlFor="isPublic" className="text-sm text-gray-700">
+                    Tài liệu công khai (cho đơn vị)
+                  </label>
+                </div>
 
-            {/* Unit ID */}
-            {isPublic && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700">
-                  Đơn vị *
-                </label>
-                <select
-                  value={unitId}
-                  onChange={(e) => setUnitId(e.target.value)}
-                  className="mt-1 w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition bg-white"
-                  required={isPublic}
-                >
-                  <option value="">Chọn đơn vị</option>
-                  <option value="1">🏢 Công ty ABC</option>
-                  <option value="2">🔧 Phòng Kỹ thuật</option>
-                  <option value="3">📊 Phòng Kinh doanh</option>
-                </select>
+                {/* Unit ID */}
+                {isPublic && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700">
+                      Đơn vị *
+                    </label>
+                    <select
+                      value={unitId}
+                      onChange={(e) => setUnitId(e.target.value)}
+                      className="mt-1 w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition bg-white"
+                      required={isPublic}
+                    >
+                      <option value="">Chọn đơn vị</option>
+                      <option value="1">Công ty ABC</option>
+                      <option value="2">Phòng Kỹ thuật</option>
+                      <option value="3">Phòng Kinh doanh</option>
+                    </select>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* ===== PROGRESS BAR ===== */}
+            {loading && uploadProgress > 0 && (
+              <div className="space-y-2">
+                <div className="flex justify-between text-sm text-gray-600">
+                  <span>Đang upload...</span>
+                  <span>{uploadProgress}%</span>
+                </div>
+                <div className="w-full bg-gray-200 rounded-full h-2 overflow-hidden">
+                  <div
+                    className="bg-gradient-to-r from-orange-500 to-orange-600 h-2 rounded-full transition-all duration-300"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
               </div>
             )}
 
@@ -308,7 +380,7 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess, parentId }) => {
               <button
                 type="submit"
                 disabled={loading}
-                className="flex-1 px-4 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition font-medium disabled:opacity-50 flex items-center justify-center gap-2"
+                className="flex-1 px-4 py-2.5 bg-orange-600 text-white rounded-xl hover:bg-orange-700 transition font-medium disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 <Icons.Upload />
                 {loading ? "Đang upload..." : "Upload"}

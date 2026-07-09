@@ -11,6 +11,10 @@ const {
     Op
 } = require('sequelize');
 
+const {
+    generateThumbnailForFile
+} = require('../services/thumbnailService');
+
 // ===== HÀM FIX ENCODING =====
 const fixEncoding = (str) => {
     if (!str) return '';
@@ -57,6 +61,26 @@ const uploadDocument = async (req, res) => {
         const fixedFileName = fixEncoding(req.file.originalname);
         let fixedTitle = title || fixedFileName;
         let fixedDescription = description || '';
+
+        // ===== KIỂM TRA DUNG LƯỢNG USER =====
+        const user = await User.findByPk(userId);
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: 'Không tìm thấy người dùng'
+            });
+        }
+
+        const fileSize = req.file.size || 0;
+        const newUsedStorage = (user.used_storage || 0) + fileSize;
+
+        // Kiểm tra quota
+        if (newUsedStorage > (user.storage_quota || 10737418240)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Dung lượng lưu trữ đã vượt quá hạn mức. Vui lòng xóa bớt file cũ để tiếp tục upload.'
+            });
+        }
 
         // Kiểm tra nếu là tài liệu công khai
         if (is_public === 'true' || is_public === true) {
@@ -123,13 +147,25 @@ const uploadDocument = async (req, res) => {
         const finalPath = path.join(userDir, req.file.filename);
         fs.renameSync(tempPath, finalPath);
 
+        // ===== TẠO THUMBNAIL (BỎ QUA NẾU LỖI) =====
+        let thumbPath = null;
+        try {
+            const fileType = req.file.mimetype;
+            const fileName = req.file.originalname;
+            thumbPath = await generateThumbnailForFile(finalPath, fileType, fileName);
+        } catch (thumbError) {
+            console.warn('⚠️ Thumbnail generation failed (ignored):', thumbError.message);
+            // Vẫn tiếp tục upload, thumbnail không bắt buộc
+        }
+
         // Tạo document
         const document = await Document.create({
             title: fixedTitle,
             description: fixedDescription,
             file_name: fixedFileName,
             file_path: `/uploads/${userId}/${req.file.filename}`,
-            file_size: req.file.size,
+            thumb_path: thumbPath,
+            file_size: fileSize,
             mime_type: req.file.mimetype,
             file_extension: path.extname(fixedFileName).substring(1),
             is_public: is_public === 'true' || is_public === true,
@@ -141,17 +177,18 @@ const uploadDocument = async (req, res) => {
 
         // ===== CẬP NHẬT DUNG LƯỢNG USER =====
         try {
-            const user = await User.findByPk(userId);
-            if (user) {
+            if (fileSize > 0) {
                 await user.update({
-                    used_storage: (user.used_storage || 0) + req.file.size
+                    used_storage: newUsedStorage
                 });
+                console.log(`✅ Updated storage for user ${userId}: ${newUsedStorage} bytes`);
             }
         } catch (updateError) {
             console.warn('⚠️ Update storage error:', updateError.message);
+            // Không throw lỗi, vẫn tiếp tục
         }
 
-        // ===== GHI LOG - QUAN TRỌNG: THÊM TRY-CATCH =====
+        // ===== GHI LOG =====
         try {
             await sequelize.models.ActivityLog.create({
                 user_id: userId,
@@ -159,8 +196,9 @@ const uploadDocument = async (req, res) => {
                 document_id: document.id,
                 details: {
                     file_name: fixedFileName,
-                    file_size: req.file.size,
-                    is_public: document.is_public
+                    file_size: fileSize,
+                    is_public: document.is_public,
+                    thumb_created: !!thumbPath
                 }
             });
         } catch (logError) {
@@ -178,6 +216,7 @@ const uploadDocument = async (req, res) => {
         console.error('❌ Upload error:', error);
         console.error('❌ Error stack:', error.stack);
 
+        // Xóa file tạm nếu có lỗi
         if (req.file && fs.existsSync(req.file.path)) {
             try {
                 fs.unlinkSync(req.file.path);
@@ -192,7 +231,6 @@ const uploadDocument = async (req, res) => {
         });
     }
 };
-
 // 2. Lấy danh sách tài liệu
 const getDocuments = async (req, res) => {
     try {
@@ -469,8 +507,7 @@ const updateDocument = async (req, res) => {
     }
 };
 
-// 5. Xóa tài liệu
-// 5. Xóa tài liệu
+
 const deleteDocument = async (req, res) => {
     try {
         const {
@@ -501,24 +538,12 @@ const deleteDocument = async (req, res) => {
                 }
             });
             console.log('✅ Activity logs deleted for document:', id);
-        } catch (logDeleteError) {
-            console.warn('⚠️ Cannot delete activity logs:', logDeleteError.message);
+        } catch (logError) {
+            console.warn('⚠️ Cannot delete activity logs:', logError.message);
         }
 
-        // Xóa file vật lý
-        const filePath = path.join(__dirname, '../..', document.file_path);
-        if (fs.existsSync(filePath)) {
-            try {
-                fs.unlinkSync(filePath);
-                console.log('✅ File deleted:', filePath);
-            } catch (fileError) {
-                console.warn('⚠️ Cannot delete file:', fileError.message);
-            }
-        }
-
-        // Xóa trong database
+        // ===== SOFT DELETE =====
         await document.destroy();
-        console.log('✅ Document deleted from database:', id);
 
         // Cập nhật dung lượng user
         try {
@@ -534,20 +559,17 @@ const deleteDocument = async (req, res) => {
 
         res.json({
             success: true,
-            message: 'Xóa tài liệu thành công'
+            message: 'Đã chuyển vào thùng rác'
         });
 
     } catch (error) {
         console.error('❌ Delete error:', error);
-        console.error('❌ Error stack:', error.stack);
-
         res.status(500).json({
             success: false,
             message: 'Lỗi xóa tài liệu: ' + error.message
         });
     }
 };
-
 // 6. Đánh dấu quan trọng
 const toggleImportant = async (req, res) => {
     try {
@@ -736,6 +758,698 @@ const getFolderContents = async (req, res) => {
     }
 };
 
+// 9. Chia sẻ tài liệu
+const shareDocument = async (req, res) => {
+    try {
+        const {
+            id
+        } = req.params;
+        const {
+            shared_with_user_id,
+            permission
+        } = req.body;
+        const userId = req.userId;
+
+        // Kiểm tra tài liệu tồn tại
+        const document = await Document.findByPk(id);
+        if (!document) {
+            return res.status(404).json({
+                success: false,
+                message: 'Không tìm thấy tài liệu'
+            });
+        }
+
+        // Kiểm tra quyền: chỉ chủ sở hữu hoặc admin mới được chia sẻ
+        if (document.uploader_id !== userId && req.user.role !== 'SYSTEM_ADMIN') {
+            return res.status(403).json({
+                success: false,
+                message: 'Bạn không có quyền chia sẻ tài liệu này'
+            });
+        }
+
+        // Kiểm tra người được chia sẻ tồn tại
+        const targetUser = await User.findByPk(shared_with_user_id);
+        if (!targetUser) {
+            return res.status(404).json({
+                success: false,
+                message: 'Người dùng không tồn tại'
+            });
+        }
+
+        // Không cho chia sẻ cho chính mình
+        if (shared_with_user_id === userId) {
+            return res.status(400).json({
+                success: false,
+                message: 'Không thể chia sẻ tài liệu cho chính mình'
+            });
+        }
+
+        // Kiểm tra đã chia sẻ chưa
+        const existingShare = await DocumentShare.findOne({
+            where: {
+                document_id: id,
+                shared_with_user_id: shared_with_user_id,
+                is_active: true
+            }
+        });
+
+        if (existingShare) {
+            // Cập nhật quyền nếu đã chia sẻ
+            await existingShare.update({
+                permission: permission || 'VIEW'
+            });
+            return res.json({
+                success: true,
+                message: 'Cập nhật quyền chia sẻ thành công',
+                data: existingShare
+            });
+        }
+
+        // Tạo chia sẻ mới
+        const share = await DocumentShare.create({
+            document_id: id,
+            shared_with_user_id: shared_with_user_id,
+            shared_by_user_id: userId,
+            permission: permission || 'VIEW',
+            is_active: true
+        });
+
+        // Ghi log
+        try {
+            await sequelize.models.ActivityLog.create({
+                user_id: userId,
+                action: 'SHARE',
+                document_id: document.id,
+                details: {
+                    shared_with: targetUser.username,
+                    permission: permission || 'VIEW'
+                }
+            });
+        } catch (logError) {
+            console.warn('⚠️ Log error (ignored):', logError.message);
+        }
+
+        res.status(201).json({
+            success: true,
+            message: 'Chia sẻ tài liệu thành công',
+            data: share
+        });
+
+    } catch (error) {
+        console.error('❌ Share document error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Lỗi chia sẻ tài liệu',
+            error: error.message
+        });
+    }
+};
+
+// 10. Lấy danh sách người được chia sẻ
+const getSharedUsers = async (req, res) => {
+    try {
+        const {
+            id
+        } = req.params;
+        const userId = req.userId;
+
+        const document = await Document.findByPk(id);
+        if (!document) {
+            return res.status(404).json({
+                success: false,
+                message: 'Không tìm thấy tài liệu'
+            });
+        }
+
+        // Kiểm tra quyền: chỉ chủ sở hữu hoặc admin mới xem được
+        if (document.uploader_id !== userId && req.user.role !== 'SYSTEM_ADMIN') {
+            return res.status(403).json({
+                success: false,
+                message: 'Bạn không có quyền xem danh sách chia sẻ'
+            });
+        }
+
+        const shares = await DocumentShare.findAll({
+            where: {
+                document_id: id,
+                is_active: true
+            },
+            include: [{
+                model: User,
+                as: 'sharedWithUser',
+                attributes: ['id', 'username', 'full_name', 'email']
+            }]
+        });
+
+        res.json({
+            success: true,
+            data: shares
+        });
+
+    } catch (error) {
+        console.error('❌ Get shared users error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Lỗi lấy danh sách chia sẻ',
+            error: error.message
+        });
+    }
+};
+
+// 11. Hủy chia sẻ
+const removeShare = async (req, res) => {
+    try {
+        const {
+            id,
+            userId: sharedWithUserId
+        } = req.params;
+        const userId = req.userId;
+
+        const share = await DocumentShare.findOne({
+            where: {
+                document_id: id,
+                shared_with_user_id: sharedWithUserId,
+                is_active: true
+            }
+        });
+
+        if (!share) {
+            return res.status(404).json({
+                success: false,
+                message: 'Không tìm thấy chia sẻ'
+            });
+        }
+
+        // Kiểm tra quyền: chủ sở hữu hoặc admin mới được xóa
+        const document = await Document.findByPk(id);
+        if (document.uploader_id !== userId && req.user.role !== 'SYSTEM_ADMIN') {
+            return res.status(403).json({
+                success: false,
+                message: 'Bạn không có quyền hủy chia sẻ này'
+            });
+        }
+
+        await share.update({
+            is_active: false
+        });
+
+        res.json({
+            success: true,
+            message: 'Hủy chia sẻ thành công'
+        });
+
+    } catch (error) {
+        console.error('❌ Remove share error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Lỗi hủy chia sẻ',
+            error: error.message
+        });
+    }
+};
+
+// 12. Lấy danh sách file đã chia sẻ và được chia sẻ
+const getSharedDocuments = async (req, res) => {
+    try {
+        const userId = req.userId;
+        const {
+            type = 'all'
+        } = req.query; // 'by-me', 'with-me', 'all'
+
+        let where = {};
+        let include = [];
+
+        // ===== FILE TÔI ĐÃ CHIA SẺ =====
+        if (type === 'by-me' || type === 'all') {
+            // Lấy tất cả file mà user đã chia sẻ cho người khác
+            const sharedDocIds = await DocumentShare.findAll({
+                where: {
+                    shared_by_user_id: userId,
+                    is_active: true
+                },
+                attributes: ['document_id']
+            });
+
+            const docIds = sharedDocIds.map(s => s.document_id);
+
+            if (type === 'by-me') {
+                where.id = {
+                    [Op.in]: docIds
+                };
+            } else {
+                // all: kết hợp với with-me
+                const sharedWithMeIds = await DocumentShare.findAll({
+                    where: {
+                        shared_with_user_id: userId,
+                        is_active: true
+                    },
+                    attributes: ['document_id']
+                });
+                const withMeIds = sharedWithMeIds.map(s => s.document_id);
+                where.id = {
+                    [Op.in]: [...docIds, ...withMeIds]
+                };
+            }
+        }
+
+        // ===== FILE ĐƯỢC CHIA SẺ VỚI TÔI =====
+        if (type === 'with-me') {
+            const sharedWithMeIds = await DocumentShare.findAll({
+                where: {
+                    shared_with_user_id: userId,
+                    is_active: true
+                },
+                attributes: ['document_id']
+            });
+            where.id = {
+                [Op.in]: sharedWithMeIds.map(s => s.document_id)
+            };
+        }
+
+        // Lấy danh sách file
+        const documents = await Document.findAll({
+            where,
+            include: [{
+                    model: User,
+                    as: 'uploader',
+                    attributes: ['id', 'username', 'full_name']
+                },
+                {
+                    model: DocumentShare,
+                    as: 'shares',
+                    where: {
+                        [Op.or]: [{
+                                shared_by_user_id: userId
+                            },
+                            {
+                                shared_with_user_id: userId
+                            }
+                        ],
+                        is_active: true
+                    },
+                    required: false,
+                    include: [{
+                            model: User,
+                            as: 'sharedWithUser',
+                            attributes: ['id', 'username', 'full_name']
+                        },
+                        {
+                            model: User,
+                            as: 'sharedByUser',
+                            attributes: ['id', 'username', 'full_name']
+                        }
+                    ]
+                }
+            ],
+            order: [
+                ['created_at', 'DESC']
+            ]
+        });
+
+        res.json({
+            success: true,
+            data: documents
+        });
+
+    } catch (error) {
+        console.error('❌ Get shared documents error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Lỗi lấy danh sách chia sẻ',
+            error: error.message
+        });
+    }
+};
+
+// ===== THÊM VÀO CUỐI FILE =====
+
+// 13. Lấy danh sách tài liệu quan trọng
+const getImportantDocuments = async (req, res) => {
+    try {
+        const userId = req.userId;
+
+        const documents = await Document.findAll({
+            where: {
+                uploader_id: userId,
+                is_important: true,
+                is_folder: false
+            },
+            include: [{
+                model: User,
+                as: 'uploader',
+                attributes: ['id', 'username', 'full_name']
+            }],
+            order: [
+                ['updated_at', 'DESC']
+            ]
+        });
+
+        res.json({
+            success: true,
+            data: documents
+        });
+
+    } catch (error) {
+        console.error('❌ Get important documents error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Lỗi lấy danh sách tài liệu quan trọng',
+            error: error.message
+        });
+    }
+};
+
+// 14. Lấy danh sách thùng rác
+const getTrashDocuments = async (req, res) => {
+    try {
+        const userId = req.userId;
+
+        const documents = await Document.findAll({
+            where: {
+                uploader_id: userId
+            },
+            paranoid: false, // ← QUAN TRỌNG
+            order: [
+                ['deletedAt', 'DESC']
+            ]
+        });
+
+        // Chỉ lấy những record đã bị xóa mềm
+        const trash = documents.filter(doc => doc.deletedAt !== null);
+
+        res.json({
+            success: true,
+            data: trash
+        });
+
+    } catch (error) {
+        console.error('❌ Get trash documents error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Lỗi lấy danh sách thùng rác',
+            error: error.message
+        });
+    }
+};
+
+// 15. Khôi phục tài liệu từ thùng rác
+const restoreDocument = async (req, res) => {
+    try {
+        const {
+            id
+        } = req.params;
+        const userId = req.userId;
+
+        // ===== QUAN TRỌNG: phải có paranoid: false =====
+        const document = await Document.findOne({
+            where: {
+                id: id,
+                uploader_id: userId
+            },
+            paranoid: false // ← Cho phép tìm cả record đã bị xóa mềm
+        });
+
+        if (!document) {
+            return res.status(404).json({
+                success: false,
+                message: 'Không tìm thấy tài liệu'
+            });
+        }
+
+        // Kiểm tra xem có thực sự trong thùng rác không
+        if (!document.deletedAt) {
+            return res.status(400).json({
+                success: false,
+                message: 'Tài liệu này không nằm trong thùng rác'
+            });
+        }
+
+        // Khôi phục
+        await document.restore();
+
+        res.json({
+            success: true,
+            message: 'Khôi phục tài liệu thành công',
+            data: document
+        });
+
+    } catch (error) {
+        console.error('❌ Restore document error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Lỗi khôi phục tài liệu',
+            error: error.message
+        });
+    }
+};
+// 16. Xóa vĩnh viễn tài liệu khỏi thùng rác
+const permanentDeleteDocument = async (req, res) => {
+    try {
+        const {
+            id
+        } = req.params;
+        const userId = req.userId;
+
+        // ===== TÌM TÀI LIỆU (KỂ CẢ SOFT DELETE) =====
+        const document = await Document.findOne({
+            where: {
+                id: id,
+                uploader_id: userId
+            },
+            paranoid: false
+        });
+
+        if (!document) {
+            return res.status(404).json({
+                success: false,
+                message: 'Không tìm thấy tài liệu'
+            });
+        }
+
+        // ===== XÓA FILE VẬT LÝ =====
+        if (document.file_path) {
+            const filePath = path.join(__dirname, '../..', document.file_path);
+            if (fs.existsSync(filePath)) {
+                try {
+                    fs.unlinkSync(filePath);
+                    console.log('✅ File deleted permanently:', filePath);
+                } catch (fileError) {
+                    console.warn('⚠️ Cannot delete file:', fileError.message);
+                }
+            }
+        }
+
+        // ===== XÓA ACTIVITY LOGS TRƯỚC =====
+        try {
+            await sequelize.models.ActivityLog.destroy({
+                where: {
+                    document_id: id
+                }
+            });
+            console.log('✅ Activity logs deleted for document:', id);
+        } catch (logError) {
+            console.warn('⚠️ Cannot delete activity logs:', logError.message);
+        }
+
+        // ===== XÓA VĨNH VIỄN (HARD DELETE) =====
+        await document.destroy({
+            force: true
+        });
+
+        console.log('✅ Document permanently deleted:', id);
+
+        res.json({
+            success: true,
+            message: 'Xóa vĩnh viễn tài liệu thành công'
+        });
+
+    } catch (error) {
+        console.error('❌ Permanent delete error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Lỗi xóa vĩnh viễn tài liệu',
+            error: error.message
+        });
+    }
+};
+
+// ===== THÊM VÀO documentController.js =====
+
+// 17. Lấy danh sách user trong đơn vị (cho Unit Admin)
+const getUnitUsers = async (req, res) => {
+    try {
+        const userId = req.userId;
+
+        // Lấy user hiện tại
+        const currentUser = await User.findByPk(userId, {
+            include: ['unit']
+        });
+
+        if (!currentUser) {
+            return res.status(404).json({
+                success: false,
+                message: 'Không tìm thấy user'
+            });
+        }
+
+        // Lấy tất cả đơn vị con
+        const descendantUnits = await Unit.findAll({
+            where: {
+                path: {
+                    [Op.startsWith]: currentUser.unit.path
+                }
+            },
+            attributes: ['id']
+        });
+
+        const unitIds = descendantUnits.map(u => u.id);
+
+        // Lấy user thuộc các đơn vị này
+        const users = await User.findAll({
+            where: {
+                unit_id: {
+                    [Op.in]: unitIds
+                },
+                is_active: true
+            },
+            attributes: ['id', 'username', 'full_name', 'email', 'role'],
+            include: [{
+                model: Unit,
+                as: 'unit',
+                attributes: ['id', 'name']
+            }],
+            order: [
+                ['full_name', 'ASC']
+            ]
+        });
+
+        res.json({
+            success: true,
+            data: users
+        });
+    } catch (error) {
+        console.error('❌ Get unit users error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Lỗi lấy danh sách user',
+            error: error.message
+        });
+    }
+};
+
+// 18. Upload tài liệu công khai (cho Unit Admin)
+const uploadPublicDocument = async (req, res) => {
+    try {
+        const {
+            title,
+            description,
+            unit_id
+        } = req.body;
+        const userId = req.userId;
+
+        if (!req.file) {
+            return res.status(400).json({
+                success: false,
+                message: 'Vui lòng chọn file để upload'
+            });
+        }
+
+        // Kiểm tra quyền Unit Admin
+        if (req.user.role !== 'UNIT_ADMIN' && req.user.role !== 'SYSTEM_ADMIN') {
+            return res.status(403).json({
+                success: false,
+                message: 'Chỉ Unit Admin mới được upload tài liệu công khai'
+            });
+        }
+
+        // Kiểm tra unit tồn tại và thuộc về user
+        const unit = await Unit.findByPk(unit_id);
+        if (!unit) {
+            return res.status(400).json({
+                success: false,
+                message: 'Đơn vị không tồn tại'
+            });
+        }
+
+        // Kiểm tra user có thuộc đơn vị này không
+        const userUnit = await Unit.findByPk(req.user.unit_id);
+        if (!unit.path.startsWith(userUnit.path) && req.user.unit_id !== parseInt(unit_id)) {
+            return res.status(403).json({
+                success: false,
+                message: 'Bạn chỉ có thể upload tài liệu công khai cho đơn vị của mình'
+            });
+        }
+
+        // Fix encoding
+        const fixedFileName = fixEncoding(req.file.originalname);
+        let fixedTitle = title || fixedFileName;
+        let fixedDescription = description || '';
+
+        // Lưu file
+        const uploadDir = path.join(__dirname, '../../uploads');
+        const userDir = path.join(uploadDir, String(userId));
+
+        if (!fs.existsSync(userDir)) {
+            fs.mkdirSync(userDir, {
+                recursive: true
+            });
+        }
+
+        const tempPath = req.file.path;
+        const finalPath = path.join(userDir, req.file.filename);
+        fs.renameSync(tempPath, finalPath);
+
+        // Tạo document (is_public = true)
+        const document = await Document.create({
+            title: fixedTitle,
+            description: fixedDescription,
+            file_name: fixedFileName,
+            file_path: `/uploads/${userId}/${req.file.filename}`,
+            file_size: req.file.size,
+            mime_type: req.file.mimetype,
+            file_extension: path.extname(fixedFileName).substring(1),
+            is_public: true,
+            is_folder: false,
+            uploader_id: userId,
+            unit_id: unit_id,
+            parent_id: null
+        });
+
+        // Cập nhật dung lượng user
+        try {
+            const user = await User.findByPk(userId);
+            if (user) {
+                await user.update({
+                    used_storage: (user.used_storage || 0) + req.file.size
+                });
+            }
+        } catch (updateError) {
+            console.warn('⚠️ Update storage error:', updateError.message);
+        }
+
+        res.status(201).json({
+            success: true,
+            message: 'Upload tài liệu công khai thành công',
+            data: document
+        });
+
+    } catch (error) {
+        console.error('❌ Upload public document error:', error);
+        if (req.file && fs.existsSync(req.file.path)) {
+            try {
+                fs.unlinkSync(req.file.path);
+            } catch (e) {
+                console.error('Cannot delete temp file:', e.message);
+            }
+        }
+        res.status(500).json({
+            success: false,
+            message: 'Lỗi upload tài liệu công khai',
+            error: error.message
+        });
+    }
+};
+
 module.exports = {
     uploadDocument,
     getDocuments,
@@ -743,6 +1457,16 @@ module.exports = {
     updateDocument,
     deleteDocument,
     toggleImportant,
-    createFolder, // ← THÊM DÒNG NÀY
-    getFolderContents
+    createFolder,
+    getFolderContents,
+    shareDocument,
+    getSharedUsers,
+    removeShare,
+    getSharedDocuments,
+    getImportantDocuments, // ← THÊM
+    getTrashDocuments, // ← THÊM
+    restoreDocument, // ← THÊM
+    permanentDeleteDocument,
+    getUnitUsers, // ← THÊM
+    uploadPublicDocument
 };
